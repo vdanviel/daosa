@@ -5,6 +5,7 @@ import { isAuth } from "../middleware/auth.js";
 import { Integration } from "../model/integration.js";
 import { exchangeBusinessToken, fetchPhoneNumber, fetchWaba } from "../connection/meta.js";
 import Env from "../util/Env.js";
+import { Channel } from "../model/channel.js";
 
 const WhatsappRouter = express.Router();
 
