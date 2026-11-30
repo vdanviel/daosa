@@ -24,7 +24,9 @@ export const errorHandler = (err, req, res, next) => {
     //logar em aws
     //filtro de logs de erro do sistema que não podem logar
     if(
-        err.name !== 'Unauthorized'
+        err.name !== 'Unauthorized' ||
+        err.name !== 'Not Found' ||
+        err.name !== 'Validation'
     ){
         putLogObject({ 
             Key: 

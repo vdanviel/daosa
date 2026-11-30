@@ -25,9 +25,6 @@ function fail(message, status, code) {
  * guarda esse código e o envia de volta no `/callback` junto com o `code` da
  * Meta — é o que prova que o popup foi aberto por esta sessão.
  *
- * Chamado na abertura do modal explicativo, não no clique do "Conectar": o
- * `FB.login` precisa disparar dentro do gesto do usuário, sem um `await`
- * antes, senão o navegador bloqueia o popup.
  */
 WhatsappRouter.post('/connect', isAuth, async (req, res, next) => {
     try {
