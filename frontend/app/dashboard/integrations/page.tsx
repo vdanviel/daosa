@@ -159,7 +159,6 @@ export default function IntegrationsPage() {
                     <TableHead className="w-[25%]">Provedor</TableHead>
                     <TableHead className="w-[25%]">Status</TableHead>
                     <TableHead className="w-[25%]">Rótulo</TableHead>
-                    <TableHead className="w-[25%]">Tipo de auth</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -179,7 +178,7 @@ export default function IntegrationsPage() {
                                 />
                               )}
                             </div>
-                            <p className="text-sm text-foreground">{integration.label}</p>
+                            <p className="text-sm text-foreground">{String(integration.provider).toUpperCase()}</p>
                           </div>
                         </TableCell>
 
@@ -200,12 +199,6 @@ export default function IntegrationsPage() {
                           <div className="text-sm text-foreground truncate" title={integration.label ?? ''}>
                             {integration.label ?? 'N/A'}
                           </div>
-                        </TableCell>
-
-                        <TableCell>
-                          <span className="text-xs text-muted-foreground truncate" title={integration.auth_type ?? ''}>
-                            {integration.auth_type ?? 'N/A'}
-                          </span>
                         </TableCell>
 
                         <TableCell className="shrink-0">
