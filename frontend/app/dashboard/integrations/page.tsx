@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { FolderOpen, Loader2, Plus, RefreshCw, Trash2} from 'lucide-react';
+import { FolderOpen, Loader2, Network, RefreshCw } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -10,6 +10,7 @@ import { Table,  TableBody,  TableCell,  TableHead,  TableHeader,  TableRow} fro
 import { api, ApiError, type IntegrationRecord } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+import { IntegrationInfoDialog } from "@/components/integrations/integration-dialog";
 
 function statusInfo(status: string): {
   label: string;
@@ -40,6 +41,8 @@ export default function IntegrationsPage() {
 
   const [deletingProvider, setDeletingProvider] = useState<string | null>(null);
   const [loadingDeletingIntegration, setLoadingDeletingIntegration] = useState(false);
+  const [selectedIntegration, setSelectedIntegration] = useState<IntegrationRecord | null>(null);
+  const [infoDialogOpen, setInfoDialogOpen] = useState(false);
 
 
   const ConfirmDeleteDialog = () => {
@@ -122,8 +125,8 @@ export default function IntegrationsPage() {
           </Button>
           <Button size="sm" asChild>
             <Link href="/dashboard/integrations/new">
-              <Plus className="mr-2 h-4 w-4" />
-              Criar integração
+              <Network className="mr-2 h-4 w-4" />
+              Criar / Configurar Integrações
             </Link>
           </Button>
         </div>
@@ -165,8 +168,13 @@ export default function IntegrationsPage() {
                   {integrations.map((integration) => {
                     const info = statusInfo(integration.status);
 
+                    const handleRowClick = () => {
+                      setSelectedIntegration(integration);
+                      setInfoDialogOpen(true);
+                    };
+
                     return (
-                      <TableRow key={integration.id}>
+                      <TableRow key={integration.id} className='cursor-pointer' onClick={handleRowClick}>
 
                         <TableCell>
                           <div className="flex items-center gap-2">
@@ -201,19 +209,7 @@ export default function IntegrationsPage() {
                           </div>
                         </TableCell>
 
-                        <TableCell className="shrink-0">
-                              
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="h-8 px-2 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                            onClick={() => setDeletingProvider(integration.provider)}
-                          >
-                            <Trash2 className="mr-1.5 h-4 w-4" />
-                            Deletar
-                          </Button>
 
-                        </TableCell>
 
                       </TableRow>
                     );
@@ -233,6 +229,15 @@ export default function IntegrationsPage() {
       )}
 
       <ConfirmDeleteDialog />
+      <IntegrationInfoDialog
+        integration={selectedIntegration as any}
+        open={infoDialogOpen}
+        onOpenChange={setInfoDialogOpen}
+        onDeleteRequest={(provider) => {
+          setDeletingProvider(provider);
+          setInfoDialogOpen(false);
+        }}
+      />
 
     </div>
   );

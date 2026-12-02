@@ -490,7 +490,7 @@ export default function AgentsPage() {
             Crie e gerencie os agentes especializados da sua empresa.
           </p>
         </div>
-        <Button className="rounded-full" asChild>
+        <Button size="sm" asChild>
           <Link href="/dashboard/agents/new">
             <Plus className="mr-2 h-4 w-4" />
             Novo agente

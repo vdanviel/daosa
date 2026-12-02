@@ -778,7 +778,6 @@ export default function ChatPage() {
             <Button
               variant={activeConversation?.id ? 'outline' : 'default'}
               size="sm"
-              className="rounded-full"
               onClick={startNewConversation}
               disabled={sending}
             >
