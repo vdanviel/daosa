@@ -10,6 +10,7 @@ import { Table,  TableBody,  TableCell,  TableHead,  TableHeader,  TableRow} fro
 import { api, ApiError, type IntegrationRecord } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+import { FormError } from '@/components/ui/form-error';
 import { IntegrationInfoDialog } from "@/components/integrations/integration-dialog";
 
 function statusInfo(status: string): {
@@ -41,6 +42,8 @@ export default function IntegrationsPage() {
 
   const [deletingProvider, setDeletingProvider] = useState<string | null>(null);
   const [loadingDeletingIntegration, setLoadingDeletingIntegration] = useState(false);
+  /** Erro ao deletar integração, exibido dentro do diálogo. */
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [selectedIntegration, setSelectedIntegration] = useState<IntegrationRecord | null>(null);
   const [infoDialogOpen, setInfoDialogOpen] = useState(false);
 
@@ -52,16 +55,30 @@ export default function IntegrationsPage() {
 
     const requestDeletion = async () => {
       setLoadingDeletingIntegration(true);
-      await api.integration.deleteByProvider(provider);
-      setLoadingDeletingIntegration(false);
+      setDeleteError(null);
+      try {
+        await api.integration.deleteByProvider(provider);
 
-      refreshIntegrations()
+        refreshIntegrations()
 
-      setDeletingProvider(null);
+        setDeletingProvider(null);
+      } catch (err: any) {
+        setDeleteError(err instanceof ApiError ? err.message : 'Falha ao deletar integração.');
+      } finally {
+        setLoadingDeletingIntegration(false);
+      }
     };
 
     return (
-      <Dialog open={!!deletingProvider} onOpenChange={(open) => !open && setDeletingProvider(null)}>
+      <Dialog
+        open={!!deletingProvider}
+        onOpenChange={(open) => {
+          if (!open) {
+            setDeleteError(null);
+            setDeletingProvider(null);
+          }
+        }}
+      >
         <DialogContent>
 
           <DialogHeader className="text-center">
@@ -72,6 +89,8 @@ export default function IntegrationsPage() {
           <div className='flex flex-col justify-center'>
 
             <p>Ao deletar a integração você perdera os dados do serviço e vai precisar autenticar novamente.</p>
+
+            <FormError message={deleteError} className="mt-2" />
 
             <div className='flex items-center flex-row mt-2 gap-2 justify-end'>
               <Button variant="outline" size="sm" onClick={() => setDeletingProvider(null)}>Cancelar</Button>

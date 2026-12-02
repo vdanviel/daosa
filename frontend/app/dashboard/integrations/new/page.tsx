@@ -11,7 +11,7 @@ import { api, ApiError, type IntegrationRecord } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { cn } from '@/lib/utils';
 import { launchWhatsappSignup } from '@/lib/meta-signup';
-import { toast } from 'sonner';
+import { InlineAlert } from '@/components/ui/inline-alert';
 
 interface ProviderMeta {
   id: string;
@@ -52,6 +52,9 @@ export default function NewIntegrationPage() {
   /** Provider cujo fluxo de conexão está em aberto (ex.: popup do WhatsApp). */
   const [busy, setBusy] = useState<string | null>(null);
 
+  /** Erro/aviso da conexão, exibido inline na página. */
+  const [error, setError] = useState<string | null>(null);
+
   /** IDs dos cards colapsíveis abertos. */
   const [openIds, setOpenIds] = useState<Set<string>>(new Set());
 
@@ -81,19 +84,21 @@ export default function NewIntegrationPage() {
   /** Inicia o fluxo de conexão do provedor escolhido. */
   const onSelect = async (provider: string) => {
     if (busy !== null && busy !== provider) return;
+
+    setError(null);
+
     if (!connectable.has(provider)) {
-      toast(`Conexão com ${provider} não está disponível por aqui.`);
+      setError(`Conexão com ${provider} não está disponível por aqui.`);
       return;
     }
 
     const already = connectedByProvider.get(provider);
     if (already?.status === 'active') {
-      toast(`${provider} já está conectado.`);
+      setError(`${provider} já está conectado.`);
       return;
     }
 
     setBusy(provider);
-    setLoading(true);
 
     try {
       const returnPath = '/dashboard/integrations';
@@ -117,20 +122,19 @@ export default function NewIntegrationPage() {
           // 2. Abre o popup do Embedded Signup dentro do gesto do usuário.
           const assets = await launchWhatsappSignup();
           if (!assets) {
-            toast('Conexão com o WhatsApp foi cancelada.');
+            setError('Conexão com o WhatsApp foi cancelada.');
             return;
           }
 
           // 3. Troca o code + assets pelo backend para ativar a integração.
           await api.whatsapp.callback({ connect_code, ...assets });
 
-          toast('WhatsApp conectado.');
           window.location.href = returnPath;
           break;
         }
       }
     } catch (err: any) {
-      toast(err instanceof ApiError ? err.message : `Falha ao conectar com ${provider}.`);
+      setError(err instanceof ApiError ? err.message : `Falha ao conectar com ${provider}.`);
     } finally {
       setBusy(null);
     }
@@ -161,6 +165,8 @@ export default function NewIntegrationPage() {
           </p>
         </div>
       </div>
+
+      <InlineAlert message={error} />
 
       <div className="space-y-3">
         {availablesProviders.map((provider) => {

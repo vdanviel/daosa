@@ -3,9 +3,9 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { FormError } from '@/components/ui/form-error';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { AuthShell } from '@/components/auth/auth-shell';
@@ -20,6 +20,8 @@ export default function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loadingForm, setLoadingForm] = useState(false);
+  /** Erro do login, exibido dentro do formulário. */
+  const [error, setError] = useState<string | null>(null);
 
   // Rota de não autenticados: se já tem sessão, volta para o dashboard.
   useEffect(() => {
@@ -28,12 +30,13 @@ export default function LoginPage() {
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setError(null);
     setLoadingForm(true);
     try {
       await login(email, password);
       router.push(redirect);
     } catch (err: any) {
-      toast.error(err.message || 'Falha ao entrar.');
+      setError(err?.message || 'Falha ao entrar.');
     } finally {
       setLoadingForm(false);
     }
@@ -75,6 +78,8 @@ export default function LoginPage() {
             required
           />
         </div>
+        <FormError message={error} />
+
         <Button type="submit" className="w-full h-11 bg-primary border-0" disabled={loadingForm}>
           {loadingForm && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
           Entrar

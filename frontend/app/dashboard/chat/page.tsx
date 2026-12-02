@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { toast } from 'sonner';
 import {
   AlertCircle,
   ArrowLeft,
@@ -41,6 +40,7 @@ import {
 } from '@/components/ui/pagination';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
+import { InlineAlert } from '@/components/ui/inline-alert';
 import { api, ApiError } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { cn } from '@/lib/utils';
@@ -148,6 +148,8 @@ export default function ChatPage() {
 
   /** Conversa com toggle (abrir/fechar) em andamento. */
   const [togglingConversationId, setTogglingConversationId] = useState<number | null>(null);
+  /** Erro ao abrir/fechar conversa, exibido inline. */
+  const [conversationStatusError, setConversationStatusError] = useState<string | null>(null);
   /** Conversa aguardando confirmação de exclusão (null = diálogo fechado). */
   const [deletingConversationId, setDeletingConversationId] = useState<number | null>(null);
   const [deletingConversation, setDeletingConversation] = useState(false);
@@ -369,6 +371,7 @@ export default function ChatPage() {
     const id = activeConversation.id;
     const nextStatus = activeConversation.status === 'closed' ? 'open' : 'closed';
 
+    setConversationStatusError(null);
     setTogglingConversationId(id);
     try {
       const updated: any = await api.conversation.toggleStatus(id, nextStatus);
@@ -377,9 +380,8 @@ export default function ChatPage() {
       setConversations((prev) =>
         (prev ?? []).map((c) => (c.id === id ? { ...c, ...merged } : c))
       );
-      toast.success(nextStatus === 'closed' ? 'Conversa fechada.' : 'Conversa reaberta.');
     } catch (err: any) {
-      toast.error(
+      setConversationStatusError(
         err instanceof ApiError ? err.message : 'Falha ao alterar o status da conversa.'
       );
     } finally {
@@ -409,7 +411,6 @@ export default function ChatPage() {
       }
 
       if (agent) loadConversations(agent, conversationsPage, false);
-      toast.success('Conversa excluída.');
     } catch (err: any) {
       setDeleteError(
         err instanceof ApiError ? err.message : 'Falha ao excluir a conversa.'
@@ -816,6 +817,9 @@ export default function ChatPage() {
               )}
             </div>
           )}
+
+          {/* Aviso: falha ao abrir/fechar conversa */}
+          <InlineAlert message={conversationStatusError} className="mx-4 my-2 shrink-0 w-auto rounded-md" />
 
           <div className="grid min-h-0 flex-1 lg:grid-cols-[280px_minmax(0,1fr)]">
             {/* ------------------------- LISTA DE CONVERSAS ------------------- */}

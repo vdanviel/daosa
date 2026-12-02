@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { api, ApiError } from '@/lib/api';
 import { formatDate, cn } from "@/lib/utils";
-import { toast } from 'sonner';
+import { InlineAlert } from '@/components/ui/inline-alert';
 import { Loader2, Send, Trash2, HelpCircle } from 'lucide-react';
 
 /* -------------------------------------------------------------------------- */
@@ -108,6 +108,8 @@ const STATUS_LABELS: Record<string, { text: string; className: string }> = {
 function WhatsappContent({ metadata }: { metadata: WhatsappMetadata }) {
   const [testNumber, setTestNumber] = React.useState('');
   const [sending, setSending] = React.useState(false);
+  /** Erro/aviso do envio de mensagem de teste, exibido inline. */
+  const [testError, setTestError] = React.useState<string | null>(null);
   const [templateStatus, setTemplateStatus] = React.useState<{
     exists: boolean;
     status?: string;
@@ -131,8 +133,9 @@ function WhatsappContent({ metadata }: { metadata: WhatsappMetadata }) {
   }, []);
 
   const handleSendTest = async () => {
+    setTestError(null);
     if (!testNumber.trim()) {
-      toast('Digite um número de telefone.');
+      setTestError('Digite um número de telefone.');
       return;
     }
     setSending(true);
@@ -142,10 +145,9 @@ function WhatsappContent({ metadata }: { metadata: WhatsappMetadata }) {
         to: testNumber.replace(/\D/g, ''),
         language_code: 'pt_BR',
       });
-      toast('Mensagem de teste enviada com sucesso!');
       setTestNumber('');
     } catch (err: any) {
-      toast(err instanceof ApiError ? err.message : 'Falha ao enviar mensagem de teste.');
+      setTestError(err instanceof ApiError ? err.message : 'Falha ao enviar mensagem de teste.');
     } finally {
       setSending(false);
     }
@@ -256,6 +258,7 @@ function WhatsappContent({ metadata }: { metadata: WhatsappMetadata }) {
             )}
           </Button>
         </div>
+        <InlineAlert message={testError} className="mt-2" />
       </div>
     </div>
   );

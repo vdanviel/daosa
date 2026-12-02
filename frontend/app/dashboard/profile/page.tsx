@@ -1,12 +1,12 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { toast } from 'sonner';
 import { BadgeCheck, CalendarDays, Clock, Loader2, Save, Shield, UserRound } from 'lucide-react';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { FormError } from '@/components/ui/form-error';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -50,6 +50,8 @@ export default function ProfilePage() {
   /** Guarda os valores originais para habilitar o botão só quando houver alteração. */
   const [initial, setInitial] = useState({ name: '', document: '' });
   const [saving, setSaving] = useState(false);
+  /** Erro/aviso do salvamento, exibido dentro do formulário. */
+  const [error, setError] = useState<string | null>(null);
 
   /**
    * Preenche o formulário uma única vez quando o usuário carrega.
@@ -70,12 +72,14 @@ export default function ProfilePage() {
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
+    setError(null);
+
     if (!name.trim()) {
-      toast.error('Preencha o nome.');
+      setError('Preencha o nome.');
       return;
     }
     if (document.trim() && !isValidDocument(document)) {
-      toast.error('Informe um CPF ou CNPJ válido, ou deixe o campo vazio.');
+      setError('Informe um CPF ou CNPJ válido, ou deixe o campo vazio.');
       return;
     }
 
@@ -84,9 +88,8 @@ export default function ProfilePage() {
       await api.user.update({ name: name.trim(), document: document.trim() });
       await refreshUser();
       setInitial({ name: name.trim(), document: document.trim() });
-      toast.success('Perfil atualizado com sucesso.');
     } catch (err: any) {
-      toast.error(err instanceof ApiError ? err.message : `Falha ao salvar: ${err?.message ?? err}`);
+      setError(err instanceof ApiError ? err.message : `Falha ao salvar: ${err?.message ?? err}`);
     } finally {
       setSaving(false);
     }
@@ -177,6 +180,8 @@ export default function ProfilePage() {
               <Label htmlFor="email">E-mail</Label>
               <Input id="email" value={user.email ?? ''} readOnly disabled className="cursor-not-allowed" />
             </div>
+
+            <FormError message={error} />
 
             <div className="flex justify-end">
               <Button type="submit" disabled={saving || !dirty}>
