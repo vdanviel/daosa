@@ -4,7 +4,6 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { toast } from 'sonner';
 import { LogOut, Settings, User } from 'lucide-react';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -26,6 +25,8 @@ export function DashboardHeader() {
   const router = useRouter();
   /** Popover controlado: fecha ao navegar para o perfil. */
   const [open, setOpen] = useState(false);
+  /** Aviso "Recurso em breve" exibido inline no popover. */
+  const [settingsNotice, setSettingsNotice] = useState(false);
 
   const handleLogout = async () => {
     await logout();
@@ -75,12 +76,17 @@ export function DashboardHeader() {
             </button>
             <button
               type="button"
-              onClick={() => toast('Recurso em breve', { description: 'As configurações chegam em uma próxima etapa.' })}
+              onClick={() => setSettingsNotice(true)}
               className={`${menuItem} border-primary/30 bg-background hover:bg-primary hover:text-primary-foreground`}
             >
               <Settings className="h-4 w-4" />
               Configurações
             </button>
+            {settingsNotice && (
+              <p className="px-1 text-center text-xs text-muted-foreground">
+                Recurso em breve — as configurações chegam em uma próxima etapa.
+              </p>
+            )}
             <button
               type="button"
               onClick={handleLogout}

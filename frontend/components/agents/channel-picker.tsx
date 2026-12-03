@@ -24,13 +24,24 @@ import { cn } from '@/lib/utils';
  * nome). A tag selecionada é o `channel_id` enviado no register/update.
  *
  * Os canais `whatsapp` e `discord` são especiais: só são selecionáveis com a
- * integração correspondente conectada (`GET /integration/user/:id?provider=...`).
+ * integração correspondente conectada (`GET /integration/user?provider=...`).
  * Sem integração, o clique abre um modal explicativo. Para WhatsApp usa-se o
  * Embedded Signup (popup); para Discord usa-se o fluxo OAuth2 padrão (redirect).
+ *
+ * Nada de conexão acontece só ao abrir o modal: só quando o usuário clica em
+ * "Conectar". No WhatsApp, 1º `POST /whatsapp/connect` e, se der certo,
+ * 2º `POST /whatsapp/callback`.
  */
+
+/** Canais que exigem integração conectada antes de poderem ser escolhidos. */
+type ConnectableProvider = 'whatsapp' | 'discord';
+
+/** Estado da integração do provider no usuário. */
+type ConnectionStatus = 'loading' | 'connected' | 'disconnected';
+
 export function ChannelPicker({
-  value,
-  onChange,
+  value: selectedChannelId,
+  onChange: onChannelChange,
   returnPath,
   resumeData,
   initialChannel,
@@ -46,265 +57,164 @@ export function ChannelPicker({
   initialChannel?: string;
 }) {
   const { user } = useAuth();
-  const [channels, setChannels] = useState<Channel[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  /** Canais cujo `icon_url` falhou ao carregar — caem no ícone padrão. */
-  const [brokenIcons, setBrokenIcons] = useState<number[]>([]);
-  /** Integração Meta do usuário; `loading` ainda não sabe se está conectada. */
-  const [whatsapp, setWhatsapp] = useState<'loading' | 'connected' | 'disconnected'>('loading');
-  /** Integração Discord do usuário. */
-  const [discord, setDiscord] = useState<'loading' | 'connected' | 'disconnected'>('loading');
-  /** Modal explicativo exibido quando ainda não há integração (WhatsApp ou Discord). */
-  const [connectOpen, setConnectOpen] = useState(false);
-  /** Qual provider o modal está a tratar: 'whatsapp' | 'discord'. */
-  const [connectProvider, setConnectProvider] = useState<'whatsapp' | 'discord' | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [connectError, setConnectError] = useState<string | null>(null);
-  /** `connect_code` de uso único — só existe para WhatsApp depois que o modal prepara. */
-  const [connectCode, setConnectCode] = useState<string | null>(null);
-  /** Incrementa para o modal preparar um `connect_code` novo (WhatsApp). */
-  const [attempt, setAttempt] = useState(0);
 
+  const [channels, setChannels] = useState<Channel[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  /** Canais cujo `icon_url` falhou ao carregar — caem no ícone padrão. */
+  const [brokenIconIds, setBrokenIconIds] = useState<number[]>([]);
+
+  /** Integração WhatsApp/Meta do usuário. */
+  const [whatsappStatus, setWhatsappStatus] = useConnectionStatus('whatsapp', user?.id);
+  /** Integração Discord do usuário. */
+  const [discordStatus] = useConnectionStatus('discord', user?.id);
+
+  /** Modal explicativo exibido quando ainda não há integração (WhatsApp ou Discord). */
+  const [isConnectDialogOpen, setIsConnectDialogOpen] = useState(false);
+  /** Qual provider o modal está a tratar. */
+  const [connectDialogProvider, setConnectDialogProvider] = useState<ConnectableProvider | null>(null);
+  /** Conexão em andamento (botões travados, spinner). */
+  const [isConnecting, setIsConnecting] = useState(false);
+  const [connectDialogError, setConnectDialogError] = useState<string | null>(null);
+
+  // Carrega os canais e remove possíveis linhas duplicadas do banco
+  // (mesmo `id` repetido), que faziam cada tag aparecer várias vezes na tela.
   useEffect(() => {
-    let active = true;
+    let isActive = true;
 
     api.channel
       .all()
-      .then((list) => {
-        if (!active) return;
-        // Remove possíveis linhas duplicadas do banco (mesmo `id` repetido),
-        // que faziam cada tag de canal aparecer várias vezes na tela.
-        const unique = Array.from(
-          new Map((Array.isArray(list) ? list : []).map((channel) => [String(channel.id), channel])).values()
+      .then((fetchedChannels) => {
+        if (!isActive) return;
+        const uniqueChannels = Array.from(
+          new Map(
+            (Array.isArray(fetchedChannels) ? fetchedChannels : []).map((channel) => [String(channel.id), channel])
+          ).values()
         );
-        setChannels(unique);
-        setError(null);
+        setChannels(uniqueChannels);
+        setLoadError(null);
       })
-      .catch((err: any) => {
-        if (!active) return;
-        setError(err instanceof ApiError ? err.message : 'Falha ao carregar os canais.');
+      .catch((error: unknown) => {
+        if (!isActive) return;
+        setLoadError(error instanceof ApiError ? error.message : 'Falha ao carregar os canais.');
       });
 
     return () => {
-      active = false;
+      isActive = false;
     };
   }, []);
-
-  useEffect(() => {
-    if (!user?.id) return;
-    let active = true;
-
-    api.integration
-      .byProvider('whatsapp')
-      .then((row) => {
-        if (active) setWhatsapp(row?.status === 'active' ? 'connected' : 'disconnected');
-      })
-      .catch(() => {
-        if (active) setWhatsapp('disconnected');
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [user?.id]);
-
-  useEffect(() => {
-    if (!user?.id) return;
-    let active = true;
-
-    api.integration
-      .byProvider('discord')
-      .then((row) => {
-        if (active) setDiscord(row?.status === 'active' ? 'connected' : 'disconnected');
-      })
-      .catch(() => {
-        if (active) setDiscord('disconnected');
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [user?.id]);
 
   // Volta do consentimento do Discord: já deixa o canal Discord selecionado,
   // só quando o usuário não escolheu outro canal ainda.
   useEffect(() => {
-    if (!initialChannel || initialChannel !== 'discord') return;
-    if (value) return; // já tem canal selecionado, não sobrescreve
+    if (initialChannel !== 'discord') return;
+    if (selectedChannelId) return; // já tem canal selecionado, não sobrescreve
     if (!channels) return;
+
     const discordChannel = channels.find((channel) => channel.type === 'discord');
-    if (discordChannel) onChange(String(discordChannel.id));
-  }, [initialChannel, channels, value]);
+    if (discordChannel) onChannelChange(String(discordChannel.id));
+  }, [initialChannel, channels, selectedChannelId]);
 
-  // Prepara a conexão WhatsApp assim que o modal abre para esse provider:
-  // o `FB.login` precisa disparar no clique do "Conectar", sem `await` antes.
-  useEffect(() => {
-    if (connectProvider !== 'whatsapp' || !connectOpen) return;
-    let active = true;
-
-    setConnectCode(null);
-    setBusy(true);
-
-    api.whatsapp
-      .connect()
-      .then(({ connect_code }) => {
-        if (active) setConnectCode(connect_code);
-      })
-      .catch((err: any) => {
-        if (active) {
-          setConnectError(
-            err instanceof ApiError ? err.message : 'Não foi possível preparar a conexão. Feche e tente novamente.'
-          );
-        }
-      })
-      .finally(() => {
-        if (active) setBusy(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [connectOpen, connectProvider, attempt]);
-
-  const onChannelClick = (channel: Channel) => {
+  const handleChannelClick = (channel: Channel) => {
     // Canais que não exigem integração especial: seleciona direto.
     if (channel.type !== 'whatsapp' && channel.type !== 'discord') {
-      onChange(String(channel.id));
+      onChannelChange(String(channel.id));
       return;
     }
 
-    const isConnected = channel.type === 'whatsapp' ? whatsapp === 'connected' : discord === 'connected';
-    const isLoading = channel.type === 'whatsapp' ? whatsapp === 'loading' : discord === 'loading';
-
-    if (isConnected) {
-      onChange(String(channel.id));
-      return;
-    }
+    const connectionStatus = channel.type === 'whatsapp' ? whatsappStatus : discordStatus;
 
     // Ainda carregando a integração: não dá para decidir, espera responder.
-    if (isLoading) return;
+    if (connectionStatus === 'loading') return;
 
-    // Não conectado: abre o modal explicativo para o provider correspondente.
-    setConnectError(null);
-    setConnectProvider(channel.type);
-    setConnectOpen(true);
-  };
-
-  const onConfirmConnect = async () => {
-    if (!connectProvider || busy) return;
-
-    // WhatsApp: usa o connect_code + popup Embedded Signup.
-    if (connectProvider === 'whatsapp') {
-      if (!connectCode) return;
-
-      setBusy(true);
-      setConnectError(null);
-
-      try {
-        const assets = await launchWhatsappSignup();
-
-        // Cliente fechou o popup: fecha sem selecionar nada.
-        if (!assets) {
-          setConnectOpen(false);
-          return;
-        }
-
-        await api.whatsapp.callback({ connect_code: connectCode, ...assets });
-
-        setWhatsapp('connected');
-        setConnectOpen(false);
-        setConnectProvider(null);
-
-        const whatsappChannel = channels?.find((channel) => channel.type === 'whatsapp');
-        if (whatsappChannel) onChange(String(whatsappChannel.id));
-      } catch (err) {
-        // O code da Meta é de uso único: descarta e prepara outro para a próxima.
-        setConnectCode(null);
-        setConnectError(
-          err instanceof ApiError ? err.message : (err as Error)?.message || 'Falha ao conectar com o Facebook.'
-        );
-        setAttempt((current) => current + 1);
-      } finally {
-        setBusy(false);
-      }
+    // Conectado: seleciona. Não conectado: abre o modal explicativo.
+    if (connectionStatus === 'connected') {
+      onChannelChange(String(channel.id));
       return;
     }
 
-    // Discord: chama o backend para obter o link de consentimento e redireciona.
-    if (connectProvider === 'discord') {
-      setBusy(true);
-      setConnectError(null);
+    setConnectDialogError(null);
+    setConnectDialogProvider(channel.type);
+    setIsConnectDialogOpen(true);
+  };
 
-      try {
-        // O return_path preserva a página atual para o backend redirecionar de volta.
-        // Os dados de texto do agente vão junto para o backend devolvê-los no callback.
-        const finalReturnPath = returnPath ?? (window.location.pathname + window.location.search);
-        const { d_consent_link } = await api.discord.connect({ ...resumeData, return_path: finalReturnPath });
-        if (d_consent_link) {
-          window.location.href = d_consent_link;
-        } else {
-          throw new Error('Link de consentimento não retornado pelo backend.');
-        }
-      } catch (err) {
-        setConnectError(
-          err instanceof ApiError ? err.message : (err as Error)?.message || 'Falha ao iniciar conexão com Discord.'
-        );
-      } finally {
-        setBusy(false);
+  const closeConnectDialog = () => {
+    setIsConnectDialogOpen(false);
+    setConnectDialogProvider(null);
+  };
+
+  /**
+   * WhatsApp Embedded Signup.
+   * Só dispara no clique do "Conectar":
+   *   1. `POST /whatsapp/connect` → cria/atualiza `processing` e devolve `connect_code`.
+   *   2. Popup da Meta (`FB.login`).
+   *   3. `POST /whatsapp/callback` → ativa a integração. Só roda se o 1º e o popup derem certo.
+   */
+  const connectWhatsapp = async () => {
+    setIsConnecting(true);
+    setConnectDialogError(null);
+
+    try {
+      // 1º endpoint
+      const { connect_code } = await api.whatsapp.connect();
+
+      const assets = await launchWhatsappSignup();
+
+      // Cliente fechou o popup: fecha sem selecionar nada e sem ir pro 2º endpoint.
+      if (!assets) {
+        setIsConnectDialogOpen(false);
+        return;
       }
-      return;
+
+      // 2º endpoint
+      await api.whatsapp.callback({ connect_code, ...assets });
+
+      setWhatsappStatus('connected');
+      closeConnectDialog();
+
+      const whatsappChannel = channels?.find((channel) => channel.type === 'whatsapp');
+      if (whatsappChannel) onChannelChange(String(whatsappChannel.id));
+    } catch (error) {
+      setConnectDialogError(
+        error instanceof ApiError
+          ? error.message
+          : (error as Error)?.message || 'Falha ao conectar com o Facebook.'
+      );
+    } finally {
+      setIsConnecting(false);
     }
   };
 
-  const ConnectDialog = () => {
-    const isWhatsApp = connectProvider === 'whatsapp';
-    const title = isWhatsApp ? 'Conectar ao WhatsApp Business' : 'Conectar ao Discord';
-    const body = isWhatsApp
-      ? 'Sua conta ainda não está conectada ao Facebook Business.'
-      : 'Sua conta ainda não está conectada ao Discord.';
-    const hint = isWhatsApp
-      ? 'Ao continuar, um popup do Facebook abre para entrar na conta, escolher ou criar a conta do WhatsApp Business e aceitar as permissões.'
-      : 'Ao continuar, você será redirecionado para o Discord para autorizar o bot.';
-    const label = isWhatsApp ? 'Conectar ao Facebook' : 'Conectar ao Discord';
+  /** Discord OAuth2: `POST /discord/connect` devolve o link; redireciona pra autorizar o bot. */
+  const connectDiscord = async () => {
+    setIsConnecting(true);
+    setConnectDialogError(null);
 
-    return (
-      <Dialog
-        open={connectOpen}
-        onOpenChange={(open) => { if (!open) setConnectProvider(null); setConnectOpen(open); }}
-      >
-        {/* z-[60] para o aviso ficar por cima do modal de edição do agente. */}
-        <DialogContent className="z-[60] sm:max-w-md">
-          <DialogHeader className="text-center">
-            <DialogTitle>{title}</DialogTitle>
-            <DialogDescription>{body}</DialogDescription>
-          </DialogHeader>
-          <p className="text-sm text-muted-foreground">{hint}</p>
-          {connectError && (
-            <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive text-center">
-              {connectError}
-            </p>
-          )}
-          <DialogFooter className="flex items-center flex-row justify-center pt-4 gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => { setConnectOpen(false); setConnectProvider(null); }}
-              disabled={busy}
-            >
-              Cancelar
-            </Button>
-            <Button
-              type="button"
-              onClick={onConfirmConnect}
-              disabled={busy || (isWhatsApp && !connectCode)}
-            >
-              {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              {label}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    );
+    try {
+      // O return_path preserva a página atual para o backend redirecionar de volta.
+      // Os dados de texto do agente vão junto para o backend devolvê-los no callback.
+      const discordReturnPath = returnPath ?? window.location.pathname + window.location.search;
+      const { d_consent_link } = await api.discord.connect({ ...resumeData, return_path: discordReturnPath });
+
+      if (!d_consent_link) {
+        throw new Error('Link de consentimento não retornado pelo backend.');
+      }
+
+      window.location.href = d_consent_link;
+    } catch (error) {
+      setConnectDialogError(
+        error instanceof ApiError
+          ? error.message
+          : (error as Error)?.message || 'Falha ao iniciar conexão com Discord.'
+      );
+    } finally {
+      setIsConnecting(false);
+    }
+  };
+
+  const handleConfirmConnect = async () => {
+    if (!connectDialogProvider || isConnecting) return;
+    if (connectDialogProvider === 'whatsapp') return connectWhatsapp();
+    if (connectDialogProvider === 'discord') return connectDiscord();
   };
 
   return (
@@ -314,8 +224,8 @@ export function ChannelPicker({
           Canais:
         </div>
 
-        {error ? (
-          <p className="text-xs text-destructive">{error}</p>
+        {loadError ? (
+          <p className="text-xs text-destructive">{loadError}</p>
         ) : !channels ? (
           <div className="flex flex-wrap gap-2">
             <Skeleton className="h-8 w-36 rounded-full" />
@@ -326,36 +236,36 @@ export function ChannelPicker({
         ) : (
           <div className="flex flex-wrap gap-2">
             {channels.map((channel) => {
-              const selected = String(channel.id) === value;
+              const isSelected = String(channel.id) === selectedChannelId;
               // Registro anterior à coluna `icon_url` guarda o ícone dentro de `config`.
-              const icon = brokenIcons.includes(channel.id)
+              const iconUrl = brokenIconIds.includes(channel.id)
                 ? null
                 : channel.icon_url || channel.config?.icon_url || null;
               // Apaga a logo enquanto a conta não está conectada.
-              const faded =
-                (channel.type === 'whatsapp' && whatsapp === 'disconnected') ||
-                (channel.type === 'discord' && discord === 'disconnected');
+              const isIconDimmed =
+                (channel.type === 'whatsapp' && whatsappStatus === 'disconnected') ||
+                (channel.type === 'discord' && discordStatus === 'disconnected');
 
               return (
                 <button
                   key={channel.id}
                   type="button"
-                  onClick={() => onChannelClick(channel)}
-                  aria-pressed={selected}
+                  onClick={() => handleChannelClick(channel)}
+                  aria-pressed={isSelected}
                   className={cn(
                     'inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                    selected
+                    isSelected
                       ? 'border-primary bg-secondary font-medium text-secondary-foreground'
                       : 'border-border/60 text-muted-foreground hover:border-primary/50 hover:text-foreground'
                   )}
                 >
-                  {icon ? (
+                  {iconUrl ? (
                     <img
-                      src={channelIconSrc(icon)}
+                      src={channelIconSrc(iconUrl)}
                       alt=""
                       aria-hidden="true"
-                      className={cn('h-4 w-4 shrink-0 object-contain', faded && 'opacity-40')}
-                      onError={() => setBrokenIcons((prev) => [...prev, channel.id])}
+                      className={cn('h-4 w-4 shrink-0 object-contain', isIconDimmed && 'opacity-40')}
+                      onError={() => setBrokenIconIds((prev) => [...prev, channel.id])}
                     />
                   ) : (
                     <MessageCircle aria-hidden="true" className="h-4 w-4 shrink-0 text-primary" />
@@ -368,8 +278,99 @@ export function ChannelPicker({
         )}
       </div>
 
-      {connectOpen && <ConnectDialog />}
+      {isConnectDialogOpen && (
+        <ChannelConnectDialog
+          provider={connectDialogProvider}
+          isOpen={isConnectDialogOpen}
+          isConnecting={isConnecting}
+          error={connectDialogError}
+          onConfirm={handleConfirmConnect}
+          onClose={closeConnectDialog}
+        />
+      )}
     </>
+  );
+}
+
+/** Estado da integração de um provider, com o setter pra refletir conexão feita à mão. */
+function useConnectionStatus(provider: ConnectableProvider, userId: string | undefined) {
+  const [status, setStatus] = useState<ConnectionStatus>('loading');
+
+  useEffect(() => {
+    if (!userId) return;
+    let isActive = true;
+
+    api.integration
+      .byProvider(provider)
+      .then((integration) => {
+        if (isActive) setStatus(integration?.status === 'active' ? 'connected' : 'disconnected');
+      })
+      .catch(() => {
+        if (isActive) setStatus('disconnected');
+      });
+
+    return () => {
+      isActive = false;
+    };
+  }, [provider, userId]);
+
+  return [status, setStatus] as const;
+}
+
+/** Modal explicativo exibido quando ainda não há integração (WhatsApp ou Discord). */
+function ChannelConnectDialog({
+  provider,
+  isOpen,
+  isConnecting,
+  error,
+  onConfirm,
+  onClose,
+}: {
+  provider: ConnectableProvider | null;
+  isOpen: boolean;
+  isConnecting: boolean;
+  error: string | null;
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  const isWhatsapp = provider === 'whatsapp';
+  const title = isWhatsapp ? 'Conectar ao WhatsApp Business' : 'Conectar ao Discord';
+  const description = isWhatsapp
+    ? 'Sua conta ainda não está conectada ao Facebook Business.'
+    : 'Sua conta ainda não está conectada ao Discord.';
+  const helperText = isWhatsapp
+    ? 'Ao continuar, um popup do Facebook abre para entrar na conta, escolher ou criar a conta do WhatsApp Business e aceitar as permissões.'
+    : 'Ao continuar, você será redirecionado para o Discord para autorizar o bot.';
+  const connectButtonLabel = isWhatsapp ? 'Conectar ao Facebook' : 'Conectar ao Discord';
+
+  return (
+    <Dialog
+      open={isOpen}
+      onOpenChange={(open) => { if (!open) onClose(); }}
+    >
+      {/* z-[60] para o aviso ficar por cima do modal de edição do agente. */}
+      <DialogContent className="z-[60] sm:max-w-md">
+        <DialogHeader className="text-center">
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
+        </DialogHeader>
+        <p className="text-sm text-muted-foreground">{helperText}</p>
+        {error && (
+          <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive text-center">
+            {error}
+          </p>
+        )}
+        <DialogFooter className="flex items-center flex-row justify-center pt-4 gap-2">
+          <Button type="button" variant="outline" onClick={onClose} disabled={isConnecting}>
+            Cancelar
+          </Button>
+          <Button type="button" onClick={onConfirm} disabled={isConnecting}>
+            {isConnecting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            {connectButtonLabel}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

@@ -11,7 +11,7 @@ import { api, ApiError, type IntegrationRecord } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { cn } from '@/lib/utils';
 import { launchWhatsappSignup } from '@/lib/meta-signup';
-import { toast } from 'sonner';
+import { InlineAlert } from '@/components/ui/inline-alert';
 
 interface ProviderMeta {
   id: string;
@@ -20,39 +20,41 @@ interface ProviderMeta {
   explanation: string;
 }
 
-const PROVIDERS: ProviderMeta[] = [
+const availablesProviders: ProviderMeta[] = [
   {
     id: 'google',
     name: 'Google Drive',
     image: '/images/google-drive.png',
-    explanation:
-      'Conecte sua conta do Google Drive para acessar arquivos e pastas direto da plataforma. Permite anexar documentos aos agentes.',
+    explanation: 'Conecte sua conta do Google Drive para acessar arquivos e pastas direto da plataforma. Permite anexar documentos aos agentes.',
   },
   {
     id: 'discord',
     name: 'Discord',
     image: '/images/discord.png',
-    explanation:
-      'Conecte seu servidor do Discord para usar o bot pela aplicação. Mantém a comunicação da do agente como um bot no Discord.',
+    explanation: 'Conecte seu servidor do Discord para usar o bot pela aplicação. Mantém a comunicação da do agente como um bot no Discord.',
   },
   {
     id: 'whatsapp',
     name: 'WhatsApp',
     image: '/images/whatsapp.png',
-    explanation:
-      'Conecte o WhatsApp Business para atendimento por mensagens.',
+    explanation: 'Conecte o WhatsApp Business para atendimento por mensagens.',
   },
 ];
 
 /** Provedores que já possuem fluxo de conexão implementado no backend. */
-const CONNECTABLE = new Set(['google', 'whatsapp', 'discord']);
+const connectable = new Set(['google', 'whatsapp', 'discord']);
 
 export default function NewIntegrationPage() {
   const { user } = useAuth();
   const [integrations, setIntegrations] = useState<IntegrationRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  
   /** Provider cujo fluxo de conexão está em aberto (ex.: popup do WhatsApp). */
   const [busy, setBusy] = useState<string | null>(null);
+
+  /** Erro/aviso da conexão, exibido inline na página. */
+  const [error, setError] = useState<string | null>(null);
+
   /** IDs dos cards colapsíveis abertos. */
   const [openIds, setOpenIds] = useState<Set<string>>(new Set());
 
@@ -82,23 +84,29 @@ export default function NewIntegrationPage() {
   /** Inicia o fluxo de conexão do provedor escolhido. */
   const onSelect = async (provider: string) => {
     if (busy !== null && busy !== provider) return;
-    if (!CONNECTABLE.has(provider)) {
-      toast(`Conexão com ${provider} não está disponível por aqui.`);
+
+    setError(null);
+
+    if (!connectable.has(provider)) {
+      setError(`Conexão com ${provider} não está disponível por aqui.`);
       return;
     }
 
     const already = connectedByProvider.get(provider);
     if (already?.status === 'active') {
-      toast(`${provider} já está conectado.`);
+      setError(`${provider} já está conectado.`);
       return;
     }
 
     setBusy(provider);
+
     try {
       const returnPath = '/dashboard/integrations';
+      setBusy
       switch (provider) {
         case 'google': {
           const { g_consent_link } = await api.google.consentScreen({ return_path: returnPath });
+
           window.location.href = g_consent_link;
           break;
         }
@@ -114,20 +122,19 @@ export default function NewIntegrationPage() {
           // 2. Abre o popup do Embedded Signup dentro do gesto do usuário.
           const assets = await launchWhatsappSignup();
           if (!assets) {
-            toast('Conexão com o WhatsApp foi cancelada.');
+            setError('Conexão com o WhatsApp foi cancelada.');
             return;
           }
 
           // 3. Troca o code + assets pelo backend para ativar a integração.
           await api.whatsapp.callback({ connect_code, ...assets });
 
-          toast('WhatsApp conectado.');
           window.location.href = returnPath;
           break;
         }
       }
     } catch (err: any) {
-      toast(err instanceof ApiError ? err.message : `Falha ao conectar com ${provider}.`);
+      setError(err instanceof ApiError ? err.message : `Falha ao conectar com ${provider}.`);
     } finally {
       setBusy(null);
     }
@@ -159,8 +166,10 @@ export default function NewIntegrationPage() {
         </div>
       </div>
 
+      <InlineAlert message={error} />
+
       <div className="space-y-3">
-        {PROVIDERS.map((provider) => {
+        {availablesProviders.map((provider) => {
             const connected = connectedByProvider.get(provider.id);
             const isActive = connected?.status === 'active';
             const isOpen = openIds.has(provider.id);
@@ -188,42 +197,48 @@ export default function NewIntegrationPage() {
                 <CollapsibleTrigger
                   className={'flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-medium text-foreground bg-transparent border-none outline-none'}
                 >
-                  <Image
-                    src={provider.image}
-                    alt={provider.name}
-                    width={30}
-                    height={30}
-                    priority
-                  />
+                  <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
+
+                      <img
+                        src={provider.image}
+                        className="h-5 w-5"
+                      />
+
+                  </div>
+
                   <span>{provider.name}</span>
+
                   <ChevronDown
                     className={cn(
                       'ml-auto h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200',
                       isOpen && 'rotate-180'
                     )}
                   />
+
                 </CollapsibleTrigger>
                 <CollapsibleContent className="px-4 pb-4 pt-4">
-                   {isActive ? (
-                     <p className="text-sm text-muted-foreground">
-                       Esta integração já está ativa.
-                     </p>
-                   ) : (
-                     <>
-                       <p className="text-sm text-muted-foreground leading-relaxed">
-                         {provider.explanation}
-                       </p>
-                       <div className="mt-5">
-                         <Button
-                           size="sm"
-                           disabled={disabled}
-                           onClick={() => onSelect(provider.id)}
-                         >
-                           Conectar
-                         </Button>
-                       </div>
-                     </>
-                   )}
+                   {
+                    isActive ? ( 
+                      <p className="text-sm text-muted-foreground">
+                        Esta integração já está ativa.
+                      </p>
+                    ) : (
+                      <>
+                        <p className="text-sm text-muted-foreground leading-relaxed">
+                          {provider.explanation}
+                        </p>
+                        <div className="mt-5">
+                          <Button
+                            size="sm"
+                            disabled={disabled}
+                            onClick={() => onSelect(provider.id)}
+                          >
+                            Conectar
+                          </Button>
+                        </div>
+                      </>
+                    )
+                   }
                 </CollapsibleContent>
               </Collapsible>
             </Card>

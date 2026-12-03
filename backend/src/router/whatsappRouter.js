@@ -3,8 +3,11 @@ import { body, query, validationResult } from "express-validator";
 import { randomUUID } from "crypto";
 import { isAuth } from "../middleware/auth.js";
 import { Integration } from "../model/integration.js";
-import { exchangeBusinessToken, fetchPhoneNumber, fetchWaba } from "../connection/meta.js";
+import { exchangeBusinessToken, fetchPhoneNumber, fetchWaba, subscribeApp, registerPhoneNumber, createMessageTemplateTest, getTemplateMessageData, graph } from "../connection/meta.js";
+import { sendTemplateMessage } from "../service/whatsapp/client.js";
 import Env from "../util/Env.js";
+import Util from "../util/Util.js";
+import { Channel } from "../model/channel.js";
 
 const WhatsappRouter = express.Router();
 
@@ -24,9 +27,6 @@ function fail(message, status, code) {
  * guarda esse código e o envia de volta no `/callback` junto com o `code` da
  * Meta — é o que prova que o popup foi aberto por esta sessão.
  *
- * Chamado na abertura do modal explicativo, não no clique do "Conectar": o
- * `FB.login` precisa disparar dentro do gesto do usuário, sem um `await`
- * antes, senão o navegador bloqueia o popup.
  */
 WhatsappRouter.post('/connect', isAuth, async (req, res, next) => {
     try {
@@ -95,6 +95,15 @@ WhatsappRouter.post('/callback', [
         const waba = await fetchWaba(req.body.waba_id, business_token);
         const phone = await fetchPhoneNumber(req.body.phone_number_id, business_token);
 
+        console.log("business_token")
+        console.log(business_token);
+
+        console.log("waba")
+        console.log(waba);
+
+        console.log("phone")
+        console.log(phone);
+
         const { connect_code, ...metadata } = integration.metadata || {};
 
         integration.status = 'active';
@@ -104,6 +113,38 @@ WhatsappRouter.post('/callback', [
             app_id: Env.getMetaAppId(),
             graph_version: Env.getMetaGraphVersion()
         });
+
+        console.log("subscribe app")
+        const metaSubscribedApp = await subscribeApp(waba.id, business_token);
+        console.log(metaSubscribedApp);
+
+        console.log("register number in cloud api")
+        let pinCode = null;
+
+        // Só registra na Cloud API se o número ainda não estiver conectado
+        if (phone.status !== 'CONNECTED') {
+            pinCode = Util.generateCode(6);
+            try {
+                const registerCloudNumber = await registerPhoneNumber(phone.id, business_token, pinCode);
+                console.log(registerCloudNumber);
+            } catch (regErr) {
+                // Se bater no rate limit de 72h (#133016) durante testes, não trava o onboarding
+                if (regErr?.message?.includes('133016') || regErr?.stack?.includes('133016')) {
+                    console.warn("Rate limit #133016 atingido, prosseguindo sem novo registro.");
+                    pinCode = null;
+                } else {
+                    throw regErr;
+                }
+            }
+        } else {
+            console.log("Número já está CONNECTED na Cloud API, pulando /register.");
+            pinCode = metadata?.pin_registered_phone_code ?? null;
+        }
+
+        console.log("create a test template")
+        const createTestTemplateMessage = await createMessageTemplateTest(waba.id, business_token);
+        console.log(createTestTemplateMessage);
+
         integration.metadata = {
             ...metadata,
             waba_id: req.body.waba_id,
@@ -112,6 +153,8 @@ WhatsappRouter.post('/callback', [
             verified_name: phone.verified_name ?? null,
             quality_rating: phone.quality_rating ?? null,
             waba_name: waba.name ?? null,
+            pin_registered_phone_code: pinCode,
+            test_template_id: createTestTemplateMessage.id,
             connected_at: new Date().toISOString()
         };
 
@@ -146,6 +189,108 @@ WhatsappRouter.get('/webhook', [
     }
 
     return res.status(403).json({ error: 'Falha na verificação do webhook.' });
+});
+
+WhatsappRouter.post('/send-test-template', [
+    body('phone_number_id').notEmpty().withMessage('O ID do número é obrigatório.').isString().withMessage('O ID do número deve ser uma string.'),
+    body('to').notEmpty().withMessage('O número de destino é obrigatório.').isString().withMessage('O número de destino deve ser uma string.'),
+    body('language_code').optional().isString().withMessage('O código do idioma deve ser uma string.'),
+], isAuth, async (req, res, next) => {
+    try {
+        const validation = validationResult(req);
+        if (!validation.isEmpty()) return res.status(400).send({ missing: validation.array() });
+
+        const user_id = req.auth.data.sub;
+
+        const integration = await Integration.findOne({
+            where: { user_id, provider: 'whatsapp' },
+            order: [['created_at', 'DESC']]
+        });
+
+        if (!integration || integration.status !== 'active') {
+            throw fail('Integração WhatsApp não encontrada ou inativa.', 404, 'WHATSAPP_INTEGRATION_NOT_FOUND');
+        }
+
+        const credentials = JSON.parse(integration.credentials || '{}');
+        const accessToken = credentials.business_token;
+        const phoneNumberId = req.body.phone_number_id || integration.metadata?.phone_number_id;
+
+        if (!phoneNumberId) {
+            throw fail('Phone Number ID não encontrado.', 400, 'WHATSAPP_PHONE_NUMBER_ID_MISSING');
+        }
+
+        if (!accessToken) {
+            throw fail('Token de acesso não encontrado na integração.', 400, 'WHATSAPP_TOKEN_MISSING');
+        }
+
+        const result = await sendTemplateMessage(
+            phoneNumberId,
+            accessToken,
+            req.body.to,
+            "confirmacao_atendimento_ativo",
+            req.body.language_code || 'pt_BR'
+        );
+
+        res.status(200).json({ success: true, message_id: result.messages?.[0]?.id, data: result });
+    } catch (err) { next(err); }
+});
+
+WhatsappRouter.get('/test-template', isAuth, async (req, res, next) => {
+    try {
+        const user_id = req.auth.data.sub;
+
+        const integration = await Integration.findOne({
+            where: { user_id, provider: 'whatsapp' },
+            order: [['created_at', 'DESC']]
+        });
+
+        if (!integration || integration.status !== 'active') {
+            throw fail('Integração WhatsApp não encontrada ou inativa.', 404, 'WHATSAPP_INTEGRATION_NOT_FOUND');
+        }
+
+        const credentials = JSON.parse(integration.credentials || '{}');
+        const accessToken = credentials.business_token;
+        const wabaId = integration.metadata?.waba_id;
+
+        if (!accessToken) {
+            throw fail('Token de acesso não encontrado na integração.', 400, 'WHATSAPP_TOKEN_MISSING');
+        }
+
+        if (!wabaId) {
+            throw fail('WABA ID não encontrado na integração.', 400, 'WHATSAPP_WABA_ID_MISSING');
+        }
+
+        // Busca todos os templates da WABA e filtra pelo nome "confirmacao_atendimento_ativo"
+        const templates = await graph(`/${wabaId}/message_templates`, {
+            token: accessToken,
+            query: { fields: 'id,name,status,language,category,components' }
+        });
+
+        const testTemplate = templates?.data?.find(t => t.name === 'confirmacao_atendimento_ativo');
+
+        if (!testTemplate) {
+            return res.status(200).json({ 
+                success: true, 
+                data: { 
+                    exists: false, 
+                    status: 'NOT_FOUND',
+                    message: 'Template de teste não encontrado' 
+                } 
+            });
+        }
+
+        res.status(200).json({ 
+            success: true, 
+            data: { 
+                exists: true, 
+                status: testTemplate.status,
+                id: testTemplate.id,
+                name: testTemplate.name,
+                language: testTemplate.language,
+                category: testTemplate.category
+            } 
+        });
+    } catch (err) { next(err); }
 });
 
 export { WhatsappRouter };

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { FolderOpen, Loader2, Plus, RefreshCw, Trash2} from 'lucide-react';
+import { FolderOpen, Loader2, Network, RefreshCw } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -10,6 +10,8 @@ import { Table,  TableBody,  TableCell,  TableHead,  TableHeader,  TableRow} fro
 import { api, ApiError, type IntegrationRecord } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+import { FormError } from '@/components/ui/form-error';
+import { IntegrationInfoDialog } from "@/components/integrations/integration-dialog";
 
 function statusInfo(status: string): {
   label: string;
@@ -40,6 +42,10 @@ export default function IntegrationsPage() {
 
   const [deletingProvider, setDeletingProvider] = useState<string | null>(null);
   const [loadingDeletingIntegration, setLoadingDeletingIntegration] = useState(false);
+  /** Erro ao deletar integração, exibido dentro do diálogo. */
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [selectedIntegration, setSelectedIntegration] = useState<IntegrationRecord | null>(null);
+  const [infoDialogOpen, setInfoDialogOpen] = useState(false);
 
 
   const ConfirmDeleteDialog = () => {
@@ -49,16 +55,30 @@ export default function IntegrationsPage() {
 
     const requestDeletion = async () => {
       setLoadingDeletingIntegration(true);
-      await api.integration.deleteByProvider(provider);
-      setLoadingDeletingIntegration(false);
+      setDeleteError(null);
+      try {
+        await api.integration.deleteByProvider(provider);
 
-      refreshIntegrations()
+        refreshIntegrations()
 
-      setDeletingProvider(null);
+        setDeletingProvider(null);
+      } catch (err: any) {
+        setDeleteError(err instanceof ApiError ? err.message : 'Falha ao deletar integração.');
+      } finally {
+        setLoadingDeletingIntegration(false);
+      }
     };
 
     return (
-      <Dialog open={!!deletingProvider} onOpenChange={(open) => !open && setDeletingProvider(null)}>
+      <Dialog
+        open={!!deletingProvider}
+        onOpenChange={(open) => {
+          if (!open) {
+            setDeleteError(null);
+            setDeletingProvider(null);
+          }
+        }}
+      >
         <DialogContent>
 
           <DialogHeader className="text-center">
@@ -69,6 +89,8 @@ export default function IntegrationsPage() {
           <div className='flex flex-col justify-center'>
 
             <p>Ao deletar a integração você perdera os dados do serviço e vai precisar autenticar novamente.</p>
+
+            <FormError message={deleteError} className="mt-2" />
 
             <div className='flex items-center flex-row mt-2 gap-2 justify-end'>
               <Button variant="outline" size="sm" onClick={() => setDeletingProvider(null)}>Cancelar</Button>
@@ -122,8 +144,8 @@ export default function IntegrationsPage() {
           </Button>
           <Button size="sm" asChild>
             <Link href="/dashboard/integrations/new">
-              <Plus className="mr-2 h-4 w-4" />
-              Criar integração
+              <Network className="mr-2 h-4 w-4" />
+              Criar / Configurar Integrações
             </Link>
           </Button>
         </div>
@@ -159,15 +181,19 @@ export default function IntegrationsPage() {
                     <TableHead className="w-[25%]">Provedor</TableHead>
                     <TableHead className="w-[25%]">Status</TableHead>
                     <TableHead className="w-[25%]">Rótulo</TableHead>
-                    <TableHead className="w-[25%]">Tipo de auth</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {integrations.map((integration) => {
                     const info = statusInfo(integration.status);
 
+                    const handleRowClick = () => {
+                      setSelectedIntegration(integration);
+                      setInfoDialogOpen(true);
+                    };
+
                     return (
-                      <TableRow key={integration.id}>
+                      <TableRow key={integration.id} className='cursor-pointer' onClick={handleRowClick}>
 
                         <TableCell>
                           <div className="flex items-center gap-2">
@@ -179,7 +205,7 @@ export default function IntegrationsPage() {
                                 />
                               )}
                             </div>
-                            <p className="text-sm text-foreground">{integration.label}</p>
+                            <p className="text-sm text-foreground">{String(integration.provider).toUpperCase()}</p>
                           </div>
                         </TableCell>
 
@@ -202,25 +228,7 @@ export default function IntegrationsPage() {
                           </div>
                         </TableCell>
 
-                        <TableCell>
-                          <span className="text-xs text-muted-foreground truncate" title={integration.auth_type ?? ''}>
-                            {integration.auth_type ?? 'N/A'}
-                          </span>
-                        </TableCell>
 
-                        <TableCell className="shrink-0">
-                              
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="h-8 px-2 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                            onClick={() => setDeletingProvider(integration.provider)}
-                          >
-                            <Trash2 className="mr-1.5 h-4 w-4" />
-                            Deletar
-                          </Button>
-
-                        </TableCell>
 
                       </TableRow>
                     );
@@ -240,6 +248,15 @@ export default function IntegrationsPage() {
       )}
 
       <ConfirmDeleteDialog />
+      <IntegrationInfoDialog
+        integration={selectedIntegration as any}
+        open={infoDialogOpen}
+        onOpenChange={setInfoDialogOpen}
+        onDeleteRequest={(provider) => {
+          setDeletingProvider(provider);
+          setInfoDialogOpen(false);
+        }}
+      />
 
     </div>
   );

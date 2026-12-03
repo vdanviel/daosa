@@ -3,9 +3,9 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { FormError } from '@/components/ui/form-error';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { AuthShell } from '@/components/auth/auth-shell';
@@ -25,6 +25,8 @@ export default function RegisterPage() {
     password: '',
   });
   const [loadingForm, setLoadingForm] = useState(false);
+  /** Erro/aviso do cadastro, exibido dentro do formulário. */
+  const [error, setError] = useState<string | null>(null);
 
   // Rota de não autenticados: se já tem sessão, volta para o dashboard.
   useEffect(() => {
@@ -36,18 +38,20 @@ export default function RegisterPage() {
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
+    setError(null);
+
     if (!form.name || !form.email || !form.document || !form.password) {
-      toast.error('Preencha todos os campos obrigatórios.');
+      setError('Preencha todos os campos obrigatórios.');
       return;
     }
 
     if (!isValidDocument(form.document)) {
-      toast.error('Informe um CPF ou CNPJ válido.');
+      setError('Informe um CPF ou CNPJ válido.');
       return;
     }
 
     if (form.password.length < 6) {
-      toast.error('A senha deve ter pelo menos 6 caracteres.');
+      setError('A senha deve ter pelo menos 6 caracteres.');
       return;
     }
 
@@ -55,10 +59,9 @@ export default function RegisterPage() {
 
     try {
       await register(form);
-      toast.success('Conta criada. Bem-vindo à Daosa!');
       router.push(redirect);
     } catch (err: any) {
-      toast.error(err.message || 'Falha no cadastro.');
+      setError(err?.message || 'Falha no cadastro.');
     } finally {
       setLoadingForm(false);
     }
@@ -120,6 +123,8 @@ export default function RegisterPage() {
             required
           />
         </div>
+        <FormError message={error} />
+
         <Button type="submit" className="w-full h-11 bg-primary border-0 shadow-md shadow-primary/25" disabled={loadingForm}>
           {loadingForm && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
           Criar conta

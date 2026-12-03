@@ -21,20 +21,24 @@ As tabelas do banco modelam essas capacidades; a API existente já oferece rotas
 
 ## Como iniciar projeto
 
-Primeiro faça uma cópia de `compose.local.yml` com o nome padrão `compose.yml`.
+Primeiro faça uma cópia de `compose.local.yml` com o nome padrão `compose.yml` **(não apagar compose.local.yml)**.
 
-Depois faça uma cópia dos arquivos `.env.local.sample` com o nome padrão `.env` em `/frontend` e `/backend`. Após isso preencha todos os dados dos arquivos de ambiente.
+Depois faça uma cópia dos arquivos `.env.local.sample` com o nome padrão `.env` em `/frontend` e `/backend` **(não apagar os .env.local.sample)**. Após isso preencha todos os dados dos arquivos de ambiente.
  
 Para iniciar o docker compose use:
 ```bash
 docker compose --env-file backend/.env up -d --build
 ```
 
-Depois de iniciar o projeto crie o banco de dados ´daosa´ no banco de dados relacional escolhido e a collection no Qdrant.
+Depois de iniciar o projeto crie o banco de dados ´daosa´ e ´daosa-test´ (para os testes em ´backend/test´) no banco de dados relacional escolhido e a collection ´daosa´ no Qdrant.
 
 Crie o banco de dados relacional:
 ```sql
 docker exec db-sql-daosa mysql -u root -proot -e "CREATE DATABASE daosa;"
+```
+
+```sql
+docker exec db-sql-daosa mysql -u root -proot -e "CREATE DATABASE `daosa-test`;"
 ```
 
 Crie a collection no Qdrant:
@@ -57,8 +61,10 @@ curl -X PUT 'http://localhost:6333/collections/daosa' \
     }
   }'
 ```
-> `size` tem que estar de acordo com a config do seu modelo de embedding.
-> Após a criação só é possível mudar apagando a collection do Qdrant e criando novamente.
+
+**OBS.:**
+- O atributo `size` tem que estar de acordo com a config do seu modelo de embedding.
+- Após a criação só é possível mudar apagando a collection do Qdrant e criando novamente. Escolha bem!
 
 Se você usar modelos do Ollama como LLM no projeto, instale eles antes, os modelos padrão que usamos no local são o `qwen2.5:3b` para LLM e `nomic-embed-text` para modelo de embeddings.
 
@@ -71,8 +77,8 @@ Depois use o comando:
 ```bash
 docker compose down && docker compose --env-file backend/.env up --build
 ```
-Para alinhar todos os conteiners. 
-> **Toda vez que você precisar rodar suas alterações no projeto você precisa rodar esse comando.**
+
+Depois disso o projeto está utilizável. O backend cria as tabelas da pasta ´backend/src/model´ sozinho em ´backend/src/connection/database.js´.
 
 ### Serviços disponíveis:
 
@@ -81,6 +87,7 @@ Para alinhar todos os conteiners.
 **Back-end**:http://localhost:3001
 
 **Swagger-API**:http://localhost:3001/api-docs
+
 
 ## Padrão de versionamento
 

@@ -242,6 +242,16 @@ class WhatsappApi {
       '/whatsapp/callback',
       body
     );
+
+  /** Envia uma mensagem de template WhatsApp. */
+  sendTemplate = (body: {
+    phone_number_id: string;
+    to: string;
+    language_code?: string;
+  }) => post<{ success: boolean; message_id: string; data: any }>('/whatsapp/send-test-template', body);
+
+  /* verifica a situação do template de teste */
+  verifyTemplate = () => get('/whatsapp/test-template');
 }
 
 /* -------------------------------- DISCORD --------------------------------- */
