@@ -30,7 +30,7 @@ Para iniciar o docker compose use:
 docker compose --env-file backend/.env up -d --build
 ```
 
-Depois de iniciar o projeto crie o banco de dados ´daosa´ e ´daosa-test´ (para os testes em ´backend/test´) no banco de dados relacional escolhido e a collection ´daosa´ no Qdrant.
+Depois de iniciar o projeto crie o banco de dados `daosa` e `daosa-test` (para os testes em `backend/test`) no banco de dados relacional escolhido e a collection `daosa` no Qdrant.
 
 Crie o banco de dados relacional:
 ```sql
@@ -78,7 +78,7 @@ Depois use o comando:
 docker compose down && docker compose --env-file backend/.env up --build
 ```
 
-Depois disso o projeto está utilizável. O backend cria as tabelas da pasta ´backend/src/model´ sozinho em ´backend/src/connection/database.js´.
+Depois disso o projeto está utilizável. O backend cria as tabelas da pasta `backend/src/model` sozinho em `backend/src/connection/database.js`.
 
 ### Serviços disponíveis:
 
