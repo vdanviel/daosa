@@ -34,9 +34,11 @@ services:
     environment:
       QDRANT_HOST: db-vector-daosa
       QDRANT_PORT: 6333
+      AWS_REGION: us-east-2
     volumes:
       - ./backend:/app
       - /app/node_modules
+      - ~/.aws:/root/.aws
     networks:
      - daosa
 
