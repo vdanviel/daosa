@@ -12,8 +12,9 @@ class Controller {
 
 	async chat(agent_id, user_id, conversation_id, user_text, channel_id, external_user_id, external_user_name) {
 
+		// Só o dono do agente pode conversar com ele; agente alheio é tratado como inexistente.
 		const agent = await Agent.findOne({
-			where: { id: agent_id }
+			where: { id: agent_id, user_id }
 		});
 
 		if (!agent) throw ApiError.notFound('Agente não encontrado.');
@@ -187,9 +188,13 @@ class Controller {
 		};
 	}
 
-	async getAllConversations(id, page = 1, size = 10) {
+	async getAllConversations(id, user_id, page = 1, size = 10) {
 		page = Math.max(1, parseInt(page, 10) || 1);
 		size = Math.max(1, parseInt(size, 10) || 10);
+
+		// Só o dono do agente pode listar suas conversas; agente alheio é tratado como inexistente.
+		const agent = await Agent.findOne({ where: { id, user_id } });
+		if (!agent) throw ApiError.notFound('Agente não encontrado.');
 
 		const { rows, count: total } = await Conversation.findAndCountAll({
 			where: { agent_id: id },
@@ -206,8 +211,8 @@ class Controller {
 		};
 	}
 
-	async find(id) {
-		const record = await Agent.findByPk(id);
+	async find(id, user_id) {
+		const record = await Agent.findOne({ where: { id, user_id } });
 		if (!record) {
 			throw ApiError.notFound('Agente não encontrado.');
 		}
@@ -215,14 +220,14 @@ class Controller {
 	}
 
 	async update(id, user_id, channel_id, name, description, objective, agent_option_temp, agent_option_top_p, agent_option_num_predict) {
-		const record = await Agent.findByPk(id);
+		// user_id serve apenas para filtrar o dono; nunca é reatribuído (impede transferência de posse).
+		const record = await Agent.findOne({ where: { id, user_id } });
 
 		if (!record) {
 			throw ApiError.notFound('Agente não encontrado.');
 		}
 
 		if (channel_id !== undefined) record.channel_id = channel_id;
-		if (user_id !== undefined) record.user_id = user_id;
 		if (name !== undefined) record.name = name;
 		if (description !== undefined) record.description = description;
 		if (objective !== undefined) record.objective = objective;
@@ -250,8 +255,8 @@ class Controller {
 		return record;
 	}
 
-	async toggleStatus(id, status) {
-		const record = await Agent.findByPk(id);
+	async toggleStatus(id, user_id, status) {
+		const record = await Agent.findOne({ where: { id, user_id } });
 
 		if (!record) {
 			throw ApiError.notFound('Agente não encontrado.');
@@ -267,8 +272,8 @@ class Controller {
 		return record;
 	}
 
-	async delete(id) {
-		const record = await Agent.findByPk(id);
+	async delete(id, user_id) {
+		const record = await Agent.findOne({ where: { id, user_id } });
 		
 		if (!record) {
 			throw ApiError.notFound('Agente não encontrado.');

@@ -89,7 +89,7 @@ agentRouter.get('/conversation/:id/all',
 			if (!validation.isEmpty()) return res.status(400).send({ missing: validation.array() });
 
 			const { page, size } = req.query;
-			const result = await AgentController.getAllConversations(req.params.id, page, size);
+			const result = await AgentController.getAllConversations(req.params.id, req.auth.data.sub, page, size);
 			res.status(200).json(result);
 		} catch (err) { next(err); }
 	}
@@ -127,7 +127,7 @@ agentRouter.get('/:id',
 			const validation = validationResult(req);
 			if (!validation.isEmpty()) return res.status(400).send({ missing: validation.array() });
 
-			const result = await AgentController.find(req.params.id);
+			const result = await AgentController.find(req.params.id, req.auth.data.sub);
 			res.status(200).json(result);
 		} catch (err) { next(err); }
 	}
@@ -174,7 +174,7 @@ agentRouter.patch('/toggle-status/:id',
 	isAuth,
 	async (req, res, next) => {
 		try {
-			const result = await AgentController.toggleStatus(req.params.id, req.body.status);
+			const result = await AgentController.toggleStatus(req.params.id, req.auth.data.sub, req.body.status);
 			res.status(200).json(result);
 		} catch (err) { next(err); }
 	}
@@ -187,7 +187,7 @@ agentRouter.delete('/delete/:id',
 	isAuth,
 	async (req, res, next) => {
 		try {
-			const result = await AgentController.delete(req.params.id);
+			const result = await AgentController.delete(req.params.id, req.auth.data.sub);
 			res.status(200).json(result);
 		} catch (err) { next(err); }
 	}

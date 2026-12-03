@@ -193,7 +193,7 @@ flowchart TB
 
         RDS[("RDS MySQL t3.micro<br/>Database: daosa")]
 
-        LGTSLQ["Lightsail <br> Plan 2 GB RAM <br> (2 vCPUs,<br> 60 GB SSD,<br> 3 TB transfer)"]
+        LGTSLQ["Lightsail <br> (O mesmo)"]
 
         S3KB[("S3 — Logs / Mídia ")]
 
